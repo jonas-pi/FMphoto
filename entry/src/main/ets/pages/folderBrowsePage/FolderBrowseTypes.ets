@@ -8,6 +8,11 @@ export const FOLDER_BROWSE_TITLE_MAX_FP: number = 12;
 export const FOLDER_BROWSE_TITLE_MIN_FP: number = 9;
 export const FOLDER_BROWSE_TITLE_LINE_VP: number = 16;
 export const FOLDER_BROWSE_TITLE_HEIGHT_VP: number = 32;
+/**
+ * 长按全名离开指尖的距离，大约一块四列封面。
+ * Placement.Top 时 offset.y 为正是向上；顶栏用 Bottom，正值向下。
+ */
+export const FOLDER_NAME_PEEK_GAP_VP: number = 88;
 export const FOLDER_BROWSE_KIND_FOLDER: string = 'folder';
 export const FOLDER_BROWSE_KIND_MEDIA: string = 'media';
 export const FOLDER_BROWSE_LIST_DOM_ID: string = 'folder_browse_main_list';

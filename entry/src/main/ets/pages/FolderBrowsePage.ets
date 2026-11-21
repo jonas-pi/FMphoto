@@ -45,7 +45,7 @@ import {
 import { GallerySlideshowSettingsSheet } from '../album/slideshow/GallerySlideshowSettingsSheet';
 import { FN_SYSTEM_TOP_INSET_VP_KEY } from '../common/FnSystemAvoidArea';
 import { FN_WINDOW_WIDTH_BP_KEY, fnAdaptiveGridColumns, fnClampGridColumns } from '../common/FnWindowBreakpoint';
-import { FnFullLoadingMask, FnInlineLoading, FnStateText } from '../common/FnUiCommon';
+import { FN_HDS_NAV_CHROME_HEIGHT_VP, FnFullLoadingMask, FnInlineLoading, FnStateText } from '../common/FnUiCommon';
 import { GALLERY_BATCH_BAR_TOTAL_HEIGHT_VP } from '../common/GalleryButtonStyles';
 import {
   FN_PAGE_ENTER_CURVE,
@@ -73,8 +73,10 @@ import {
 } from '../album/GalleryGridSlideTouch';
 import {
   FOLDER_BROWSE_BASE_COLUMNS,
+  FOLDER_BROWSE_KIND_FOLDER,
   FOLDER_BROWSE_KIND_MEDIA,
   FOLDER_BROWSE_TITLE_HEIGHT_VP,
+  FOLDER_NAME_PEEK_GAP_VP,
   FOLDER_BROWSE_TITLE_LINE_VP,
   FOLDER_BROWSE_TITLE_MAX_FP,
   FOLDER_BROWSE_TITLE_MIN_FP,
@@ -178,6 +180,10 @@ struct FolderBrowsePage {
   @State private fbSlideGestureActive: boolean = false;
   @State private fbScrollEnabled: boolean = true;
   private session: FolderBrowseSession = new FolderBrowseSession();
+  /**
+   * 长按浮出时读的全名。不用 @State：按下时刷新会拆掉行上的长按，菜单还没出来手势就断了。
+   */
+  private namePeekText: string = '';
   private slideTouchHostCache: GalleryGridSlideTouchHost | undefined = undefined;
   private selectionHostCache: FolderBrowseSelectionHost | undefined = undefined;
   private dataLoaderHostCache: FolderBrowseDataLoaderHost | undefined = undefined;
@@ -777,6 +783,11 @@ struct FolderBrowsePage {
       return false;
     }
     const item = this.gridItems[fi];
+    // 未进多选时长按文件夹是在看全名（系统浮出），不要顺手进划选。
+    // 已经在多选里则仍可划选文件夹；照片长按不受影响。
+    if (!this.selectionMode && item.kind === FOLDER_BROWSE_KIND_FOLDER) {
+      return false;
+    }
     if (!this.selectionMode) {
       folderBrowseOnThumbLongPress(this.asSelectionHost(), item, fi);
     }
@@ -1000,8 +1011,120 @@ struct FolderBrowsePage {
     })
   }
 
+  private armNamePeek(title: string, event: TouchEvent): void {
+    if (event.type !== TouchType.Down) {
+      return;
+    }
+    const next = title.trim();
+    this.namePeekText = next.length > 0 ? next : ' ';
+  }
+
+  private noteNamePeekShown(): void {
+    // 松手那一下会补一次 click。全名浮层已经出来时，不要把它当成点进文件夹。
+    this.session.selection.fbLongPressIgnoreUntil = Date.now() + 600;
+  }
+
+  private folderCardNamePeekOptions(): ContextMenuOptions {
+    const anim: ContextMenuAnimationOptions = {
+      scale: [0.95, 1.1]
+    };
+    const options: ContextMenuOptions = {
+      placement: Placement.Top,
+      // 正值向上。封面大约一块高，全名落在指尖上方，不跟预览截图叠在手指下。
+      offset: { x: 0, y: FOLDER_NAME_PEEK_GAP_VP },
+      preview: MenuPreviewMode.IMAGE,
+      previewAnimationOptions: anim,
+      previewBorderRadius: 12,
+      onAppear: (): void => {
+        this.noteNamePeekShown();
+      }
+    };
+    return options;
+  }
+
+  private scrollFolderListToTop(): void {
+    if (Date.now() < this.session.selection.fbLongPressIgnoreUntil) {
+      return;
+    }
+    try {
+      this.session.overlay.listScroller.scrollEdge(Edge.Top);
+    } catch (_e) {
+    }
+  }
+
+  @Builder
+  private folderNameMenu() {
+    Column() {
+      Text(this.namePeekText)
+        .fontSize(15)
+        .fontWeight(FontWeight.Medium)
+        .fontColor(fnResolvedTextPrimary(this.themeTextPrimary))
+        .lineHeight(22)
+        .textAlign(TextAlign.Start)
+        .wordBreak(WordBreak.BREAK_ALL)
+        .constraintSize({ maxWidth: 280 })
+    }
+    .alignItems(HorizontalAlign.Start)
+    .padding({ left: 16, right: 16, top: 12, bottom: 12 })
+    .constraintSize({ maxWidth: 312 })
+  }
+
+  @Builder
+  private titleNamePeek() {
+    Row() {
+      Blank()
+        .width(64)
+        .height(40)
+        .hitTestBehavior(HitTestMode.None)
+      Column()
+        .layoutWeight(1)
+        .height(40)
+        .draggable(false)
+        .backgroundColor(Color.Transparent)
+        .onTouch((event: TouchEvent): void => {
+          this.armNamePeek(this.title, event);
+        })
+        .onClick((): void => {
+          this.scrollFolderListToTop();
+        })
+        // 顶栏文字在 HdsNavigation 里，截图预览是空的，所以这里不开 preview。
+        // 没开 preview 时箭头才生效。标题在屏幕顶上，气泡放到下方，隔开大约一块封面。
+        .bindContextMenu(this.folderNameMenu, ResponseType.LongPress, {
+          placement: Placement.Bottom,
+          enableArrow: true,
+          offset: { x: 0, y: FOLDER_NAME_PEEK_GAP_VP },
+          onAppear: (): void => {
+            this.noteNamePeekShown();
+          }
+        })
+      Blank()
+        .width(120)
+        .height(40)
+        .hitTestBehavior(HitTestMode.None)
+    }
+    .width('100%')
+    .height(this.systemTopInsetVp + FN_HDS_NAV_CHROME_HEIGHT_VP)
+    .alignItems(VerticalAlign.Bottom)
+    .padding({ bottom: 8 })
+    .hitTestBehavior(HitTestMode.Transparent)
+  }
+
   @Builder
   private folderTile(item: FolderBrowseGridItem, flatIdx: number) {
+    if (this.selectionMode) {
+      this.folderTileBody(item, flatIdx)
+    } else {
+      this.folderTileBody(item, flatIdx)
+        .draggable(false)
+        .onTouch((event: TouchEvent): void => {
+          this.armNamePeek(item.title, event);
+        })
+        .bindContextMenu(this.folderNameMenu, ResponseType.LongPress, this.folderCardNamePeekOptions())
+    }
+  }
+
+  @Builder
+  private folderTileBody(item: FolderBrowseGridItem, flatIdx: number) {
     Column({ space: 6 }) {
       Stack({ alignContent: Alignment.TopEnd }) {
         if (this.liveFolderCoverUri(item.key).length > 0) {
@@ -1419,6 +1542,10 @@ struct FolderBrowsePage {
       }
       .width('100%')
       .height('100%')
+
+      if (!this.selectionMode) {
+        this.titleNamePeek()
+      }
 
       if (this.slideshowPreparing) {
         FnFullLoadingMask({
